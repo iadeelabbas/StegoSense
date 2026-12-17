@@ -1,0 +1,21 @@
+# environments and secrets
+.venv/
+venv/
+.env
+.env.*
+.vercel
+.kiro/
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# large or generated data (recreate with the scripts in the README)
+dataset/*
+models/*.pkl
+outputs/*
+!outputs/evaluation.json
+
+# local files
+*.pdf
