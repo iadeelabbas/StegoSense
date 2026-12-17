@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StegoSense: AI-Powered Steganography &amp; Detection</title>
+  <meta name="description" content="Hide encrypted messages in PNG images and detect hidden data with AI.">
+  <meta name="theme-color" content="#0B1220">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="loading" class="loading" hidden></div>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+        <path d="M20 2 L36 8 L36 22 L20 38 L4 22 L4 8 Z" fill="#0F2A3A" stroke="#22D3EE" stroke-width="2"/>
+        <ellipse cx="20" cy="18" rx="9" ry="5.5" fill="none" stroke="#3B82F6" stroke-width="2"/>
+        <circle cx="20" cy="18" r="3.2" fill="#22D3EE"/>
+      </svg>
+      <div>
+        <div class="brand-name">StegoSense</div>
+        <div class="brand-sub">Steganography + AI</div>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab active" role="tab" data-tab="hide" aria-selected="true">Hide Message</button>
+      <button class="tab" role="tab" data-tab="extract" aria-selected="false">Extract Message</button>
+      <button class="tab" role="tab" data-tab="detect" aria-selected="false">Detect Hidden Data</button>
+      <button class="tab" role="tab" data-tab="bits" aria-selected="false">Bit Planes</button>
+      <button class="tab" role="tab" data-tab="results" aria-selected="false">Model Results</button>
+    </nav>
+  </header>
+
+  <main>
+    <div class="page-head">
+      <h1 id="title">Hide Message</h1>
+      <p id="subtitle">Encrypt a text message with AES-256 and hide it inside a PNG image.</p>
+    </div>
+
+    <div class="layout" id="layout">
+      <aside class="card image-card" id="imageCard">
+        <h2>Image</h2>
+        <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose or drop an image">
+          <canvas id="preview" width="400" height="300"></canvas>
+          <div class="drop-hint" id="dropHint">
+            <strong>Drop an image here</strong>
+            <span>or click to choose (max 2 MB)</span>
+          </div>
+        </div>
+        <div class="file-name" id="fileName"></div>
+        <div class="muted small" id="fileInfo"></div>
+        <div class="muted small" id="fileCap"></div>
+        <label class="check" id="heatToggleWrap" hidden>
+          <input type="checkbox" id="heatToggle" checked> Highlight suspicious areas
+        </label>
+        <div class="notice err" id="imageError" role="alert"></div>
+        <input type="file" id="file" accept="image/png,image/jpeg,image/bmp,image/tiff" hidden>
+        <button class="btn primary block" id="openBtn" type="button">Open Image...</button>
+      </aside>
+
+      <section class="work">
+        <!-- HIDE -->
+        <div class="card panel" id="tab-hide">
+          <div class="row between"><h2>1&nbsp;&nbsp; Message</h2><span class="muted small" id="count">0 characters</span></div>
+          <textarea id="message" rows="8" placeholder="Type the secret message..." spellcheck="false"></textarea>
+          <h2>2&nbsp;&nbsp; Key (password)</h2>
+          <div class="row">
+            <input type="password" id="hideKey" autocomplete="off" placeholder="Choose a key you will remember">
+            <label class="check"><input type="checkbox" data-show="hideKey"> Show</label>
+          </div>
+          <div class="muted small" id="capLabel">Open a PNG image to see its capacity.</div>
+          <div class="bar"><div class="fill" id="capFill"></div></div>
+          <div class="notice warn" id="capTip"></div>
+          <div class="row">
+            <button class="btn primary" id="hideBtn" type="button">Hide Message</button>
+            <button class="btn secondary" id="downloadBtn" type="button" disabled>Download Stego Image</button>
+          </div>
+          <div class="notice" id="hideNotice" role="status"></div>
+        </div>
+
+        <!-- EXTRACT -->
+        <div class="card panel" id="tab-extract" hidden>
+          <h2>1&nbsp;&nbsp; Key (password)</h2>
+          <div class="row">
+            <input type="password" id="extractKey" autocomplete="off" placeholder="The key used to hide the message">
+            <label class="check"><input type="checkbox" data-show="extractKey"> Show</label>
+          </div>
+          <div class="row"><button class="btn primary" id="extractBtn" type="button">Extract Message</button></div>
+          <h2>2&nbsp;&nbsp; Recovered message</h2>
+          <textarea id="recovered" rows="9" readonly></textarea>
+          <div class="row">
+            <button class="btn secondary" id="copyBtn" type="button" disabled>Copy</button>
+            <button class="btn secondary" id="saveTxtBtn" type="button" disabled>Save as Text File</button>
+          </div>
+          <div class="notice" id="extractNotice" role="status"></div>
+        </div>
+
+        <!-- DETECT -->
+        <div class="card panel" id="tab-detect" hidden>
+          <h2>1&nbsp;&nbsp; Key (optional)</h2>
+          <div class="muted small">With the key, the scan also confirms very short hidden messages.</div>
+          <div class="row">
+            <input type="password" id="detectKey" autocomplete="off" placeholder="Leave empty for an AI-only scan">
+            <label class="check"><input type="checkbox" data-show="detectKey"> Show</label>
+          </div>
+          <div class="row"><button class="btn primary" id="detectBtn" type="button">Analyze Image</button></div>
+          <h2>2&nbsp;&nbsp; Result</h2>
+          <div class="verdict" id="verdict">No result yet</div>
+          <div class="muted" id="sentence">Open an image and press Analyze Image.</div>
+          <div class="row between small"><span class="muted">Stego probability</span><strong id="pct"></strong></div>
+          <div class="bar"><div class="fill" id="pFill"></div></div>
+          <div class="models" id="models"></div>
+          <div class="tiles">
+            <div class="tile"><span>Estimated hidden size</span><strong id="tSize">-</strong></div>
+            <div class="tile"><span>Suspicious area</span><strong id="tArea">-</strong></div>
+            <div class="tile"><span>AI confidence</span><strong id="tConf">-</strong></div>
+          </div>
+          <div class="notice" id="detectNotice" role="status"></div>
+        </div>
+
+        <!-- BIT PLANES -->
+        <div class="card panel" id="tab-bits" hidden>
+          <div class="row" id="channels" role="radiogroup" aria-label="Channel">
+            <strong>Channel</strong>
+            <label class="check"><input type="radio" name="chan" value="0"> Red</label>
+            <label class="check"><input type="radio" name="chan" value="1" checked> Green</label>
+            <label class="check"><input type="radio" name="chan" value="2"> Blue</label>
+            <label class="check"><input type="radio" name="chan" value="3"> Brightness</label>
+          </div>
+          <div class="planes" id="planes"></div>
+          <div class="muted small">Natural photos show clear shapes in the high bits and random-looking noise in Bit 0. Hiding data replaces Bit 0. This view is computed in your browser; nothing is uploaded.</div>
+        </div>
+      </section>
+
+      <section class="card panel wide" id="tab-results" hidden>
+        <div class="muted small" id="evalInfo"></div>
+        <div id="resultsBody"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    Images, messages and keys are sent over HTTPS, processed in memory and not stored by this app.
+    Educational project: AES-256-GCM + LSB steganography, with Decision Tree and Random Forest detection.
+  </footer>
+  <script src="/app.js" defer></script>
+</body>
+</html>
