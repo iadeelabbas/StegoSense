@@ -1,0 +1,17 @@
+.venv
+.git
+__pycache__
+*.pyc
+dataset
+tests
+interface
+main.py
+*.pdf
+models/*.pkl
+outputs/*
+!outputs/evaluation.json
+requirements-train.txt
+.pytest_cache
+.env
+.env.*
+.vercel
