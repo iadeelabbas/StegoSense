@@ -4,15 +4,14 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from http.server import HTTPServer
+import os
 
 import numpy as np
 import pytest
 from PIL import Image
 
 from ai_detection.detection import MODELS_DIR
-import os
-
+from security.steganography import embed_bytes, extract_bytes, load_png_bytes
 from webapp import devserver, http_util, service
 
 models_present = os.path.exists(os.path.join(MODELS_DIR, "random_forest.npz"))
@@ -53,6 +52,22 @@ def test_hide_then_extract_over_http(server):
     assert (st, got["message"]) == (200, "hello ✓ web")
 
 
+def test_des_hide_then_extract_over_http(server):
+    st, out = post(server, "/api/hide", {
+        "image": _png(), "message": "DES ✓ web", "key": "k3y", "algorithm": "DES",
+    })
+    assert st == 200 and out["payload_bytes"] > 65
+    st, got = post(server, "/api/extract", {"image": out["image"], "key": "k3y"})
+    assert (st, got["message"]) == (200, "DES ✓ web")
+
+
+def test_hide_rejects_unsupported_algorithm(server):
+    st, err = post(server, "/api/hide", {
+        "image": _png(), "message": "message", "key": "k3y", "algorithm": "3DES",
+    })
+    assert st == 400 and "AES or DES" in err["error"]
+
+
 def test_wrong_key_gives_reason(server):
     _, out = post(server, "/api/hide", {"image": _png(), "message": "secret", "key": "right"})
     st, err = post(server, "/api/extract", {"image": out["image"], "key": "wrong"})
@@ -79,24 +94,85 @@ def test_upload_limit(server):
 def test_detect_response(server):
     st, out = post(server, "/api/detect", {"image": _png(192), "key": ""})
     assert st == 200
-    for k in ("title", "sentence", "level", "stego_probability", "predictions", "anomaly_density"):
+    for k in (
+        "status", "title", "sentence", "level", "key_checked", "key_payload",
+        "message", "predictions",
+    ):
         assert k in out
-    assert out["level"] in {"good", "bad", "warn"} and set(out["predictions"]) == {"Decision Tree", "Random Forest"}
+    assert out["status"] == "model_result"
+    assert out["title"] in {
+        "No stego-like patterns detected",
+        "Stego-like patterns detected",
+        "Inconclusive — models disagree",
+    }
+    assert not out["key_checked"] and out["message"] is None
+    assert "Decision Tree" in out["predictions"] and "Random Forest" in out["predictions"]
+    for prediction in out["predictions"].values():
+        assert set(prediction) == {"label"}
+        assert prediction["label"] in {"Clean", "Stego"}
+    labels = {prediction["label"] for prediction in out["predictions"].values()}
+    if labels == {"Stego"}:
+        assert out["title"] == "Stego-like patterns detected"
+    elif labels == {"Clean"}:
+        assert out["title"] == "No stego-like patterns detected"
+    else:
+        assert out["title"] == "Inconclusive — models disagree"
+    assert "stego_probability" not in out
+    assert "model_evaluation" not in out
 
 
 @pytest.mark.skipif(not models_present, reason="models not trained")
 def test_detect_confirms_key(server):
-    _, out = post(server, "/api/hide", {"image": _png(192), "message": "tiny", "key": "abc"})
+    _, out = post(server, "/api/hide", {"image": _png(192), "message": "x", "key": "abc"})
     st, det = post(server, "/api/detect", {"image": out["image"], "key": "abc"})
-    assert st == 200 and det["key_payload"] and det["title"] == "Hidden payload confirmed" and det["heat"]
+    assert st == 200 and det["status"] == "verified"
+    assert det["key_payload"] and det["title"] == "Hidden message verified"
+    assert det["message"] == "x"
+    if any(prediction["label"] == "Clean" for prediction in det["predictions"].values()):
+        assert "authenticated message confirms hidden content" in det["sentence"]
     st, det = post(server, "/api/detect", {"image": out["image"], "key": "nope"})
-    assert det["key_checked"] and det["key_payload"] is None
+    assert det["status"] == "no_match" and det["key_checked"] and det["key_payload"] is None
+    assert det["title"] == "No matching StegoSense payload"
+    assert "does not prove the image is clean" in det["sentence"]
 
 
-def test_static_and_traversal(server):
-    with urllib.request.urlopen(server + "/") as r:
-        assert r.status == 200 and b"StegoSense" in r.read()
-    for bad in ("/../README.md", "/%2e%2e/README.md", "/api/unknown"):
+@pytest.mark.skipif(not models_present, reason="models not trained")
+def test_detect_confirms_des_payload(server):
+    _, out = post(server, "/api/hide", {
+        "image": _png(192), "message": "DES payload", "key": "abc", "algorithm": "DES",
+    })
+    st, det = post(server, "/api/detect", {"image": out["image"], "key": "abc"})
+    assert st == 200 and det["status"] == "verified" and det["message"] == "DES payload"
+
+
+@pytest.mark.skipif(not models_present, reason="models not trained")
+def test_detect_rejects_modified_authenticated_payload(server):
+    _, hidden = post(server, "/api/hide", {
+        "image": _png(192), "message": "tamper check", "key": "abc",
+    })
+    stego = load_png_bytes(base64.b64decode(hidden["image"]))
+    payload = bytearray(extract_bytes(stego, "abc"))
+    payload[-1] ^= 1
+    modified = embed_bytes(stego, bytes(payload), "abc")
+    buf = io.BytesIO()
+    Image.fromarray(modified).save(buf, format="PNG")
+
+    st, out = post(server, "/api/detect", {
+        "image": base64.b64encode(buf.getvalue()).decode(), "key": "abc",
+    })
+    assert st == 200 and out["status"] == "authentication_failed"
+    assert out["key_payload"] is None and out["message"] is None
+
+
+@pytest.mark.skipif(not models_present, reason="models not trained")
+def test_detect_requires_original_png(server):
+    st, out = post(server, "/api/detect", {"image": _png(fmt="JPEG"), "key": "abc"})
+    assert st == 200 and out["status"] == "unsupported_format"
+    assert "original PNG" in out["sentence"]
+
+
+def test_python_server_only_serves_api(server):
+    for bad in ("/", "/index.html", "/api/unknown"):
         try:
             urllib.request.urlopen(server + bad)
             raise AssertionError(bad)
@@ -109,23 +185,3 @@ def test_internal_errors_do_not_leak(monkeypatch):
         raise RuntimeError("secret internal detail /home/user/key=abc")
     st, data = http_util.process(boom, b"{}")
     assert st == 500 and "secret" not in json.dumps(data)
-
-
-def test_vercel_style_handlers():
-    """The classes in api/*.py are what Vercel runs; exercise them directly."""
-    import importlib
-    for name, path, body in (("detect", "/", {"image": _png(192)}), ("hide", "/", {"image": _png(), "message": "m", "key": "k"})):
-        mod = importlib.import_module(f"api.{name}")
-        srv = HTTPServer(("127.0.0.1", 0), mod.handler)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        try:
-            st, out = post(f"http://127.0.0.1:{srv.server_address[1]}", path, body)
-            assert st == 200 or (name == "detect" and not models_present)
-        finally:
-            srv.shutdown()
-    mod = importlib.import_module("api.health")
-    srv = HTTPServer(("127.0.0.1", 0), mod.handler)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/") as r:
-        assert "ok" in json.loads(r.read())
-    srv.shutdown()

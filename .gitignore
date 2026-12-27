@@ -3,9 +3,6 @@
 venv/
 .env
 .env.*
-.vercel
-.kiro/
-
 # python
 __pycache__/
 *.pyc

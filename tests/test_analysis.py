@@ -48,6 +48,50 @@ def test_metadata(tmp_path):
     assert m["lsb_capacity_bytes"] == (128 * 128 * 3 - 32) // 8
 
 
+def test_verdict_does_not_claim_ai_can_prove_payload_absence():
+    result = analysis.verdict({
+        "predictions": {
+            "Decision Tree": {"label": "Clean"},
+            "Random Forest": {"label": "Clean"},
+        },
+    })
+    assert result[0] == "AI estimate: likely clean"
+    assert result[2] == "warn"
+    assert "cannot rule out hidden text" in result[1]
+
+
+def test_verdict_distinguishes_password_check_from_ai_estimate():
+    result = analysis.verdict({
+        "predictions": {"Decision Tree": {"label": "Clean"}},
+        "key_checked": True,
+        "key_payload": None,
+    })
+    assert result[0] == "No matching StegoSense payload"
+    assert result[2] == "warn"
+
+
+def test_verdict_confirms_matching_stegosense_payload():
+    result = analysis.verdict({
+        "predictions": {"Decision Tree": {"label": "Clean"}},
+        "key_checked": True,
+        "key_payload": 54,
+    })
+    assert result[0] == "Hidden payload confirmed"
+    assert result[2] == "bad"
+
+
+def test_verdict_qualifies_stego_like_model_results():
+    result = analysis.verdict({
+        "predictions": {
+            "Decision Tree": {"label": "Stego"},
+            "Random Forest": {"label": "Stego"},
+        },
+    })
+    assert result[0] == "AI estimate: stego-like"
+    assert result[2] == "warn"
+    assert "does not confirm" in result[1]
+
+
 @pytest.mark.skipif(not models_present, reason="models not trained")
 def test_analyze_payload_estimate(tmp_path):
     cover = _photo(384)

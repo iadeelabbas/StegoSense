@@ -1,72 +1,120 @@
 {
-  "n_train": 1368,
+  "n_train": 1370,
   "n_test": 458,
   "n_features": 175,
+  "n_low_rate_training_variants": 120,
+  "classification_thresholds": {
+    "Decision Tree": 0.5,
+    "Random Forest": 0.5000000000000001
+  },
+  "threshold_calibration": {
+    "max_clean_false_positive_rate": 0.05,
+    "measured_clean_false_positive_rate": 0.05,
+    "n_clean_images": 60
+  },
   "metrics": {
     "Decision Tree": {
-      "accuracy": 0.9126637554585153,
-      "precision": 0.9237668161434978,
-      "recall": 0.8995633187772926,
-      "f1": 0.911504424778761,
+      "accuracy": 0.9104803493449781,
+      "precision": 0.915929203539823,
+      "recall": 0.9039301310043668,
+      "f1": 0.9098901098901099,
       "confusion_matrix": [
         [
-          212,
-          17
+          210,
+          19
         ],
         [
-          23,
-          206
+          22,
+          207
         ]
       ]
     },
     "Random Forest": {
-      "accuracy": 0.9301310043668122,
-      "precision": 0.9264069264069265,
-      "recall": 0.9344978165938864,
-      "f1": 0.9304347826086956,
+      "accuracy": 0.9388646288209607,
+      "precision": 0.9205020920502092,
+      "recall": 0.9606986899563319,
+      "f1": 0.9401709401709402,
       "confusion_matrix": [
         [
-          212,
-          17
+          210,
+          19
         ],
         [
-          15,
-          214
+          9,
+          220
         ]
       ]
     }
   },
   "stego_recall_by_rate": {
     "Decision Tree": {
-      "2%": 0.6136363636363636,
-      "5%": 0.9,
-      "10%": 0.9772727272727273,
-      "25%": 1.0,
+      "2%": 0.6666666666666666,
+      "5%": 0.9361702127659575,
+      "10%": 0.9761904761904762,
+      "25%": 0.9761904761904762,
       "50%": 1.0
     },
     "Random Forest": {
-      "2%": 0.6818181818181818,
-      "5%": 0.98,
+      "2%": 0.8627450980392157,
+      "5%": 0.9574468085106383,
       "10%": 1.0,
       "25%": 1.0,
       "50%": 1.0
     }
   },
+  "low_rate_evaluation": {
+    "Decision Tree": {
+      "0.1%": {
+        "stego_recall": 0.1,
+        "clean_false_positive_rate": 0.08333333333333333
+      },
+      "0.25%": {
+        "stego_recall": 0.13333333333333333,
+        "clean_false_positive_rate": 0.08333333333333333
+      },
+      "0.5%": {
+        "stego_recall": 0.15,
+        "clean_false_positive_rate": 0.08333333333333333
+      },
+      "1%": {
+        "stego_recall": 0.31666666666666665,
+        "clean_false_positive_rate": 0.08333333333333333
+      }
+    },
+    "Random Forest": {
+      "0.1%": {
+        "stego_recall": 0.11666666666666667,
+        "clean_false_positive_rate": 0.08333333333333333
+      },
+      "0.25%": {
+        "stego_recall": 0.13333333333333333,
+        "clean_false_positive_rate": 0.08333333333333333
+      },
+      "0.5%": {
+        "stego_recall": 0.16666666666666666,
+        "clean_false_positive_rate": 0.08333333333333333
+      },
+      "1%": {
+        "stego_recall": 0.4166666666666667,
+        "clean_false_positive_rate": 0.08333333333333333
+      }
+    }
+  },
   "top_features": {
-    "ws_smooth_G": 0.10142,
-    "ws_smooth_mean": 0.0925,
-    "ws_G": 0.07945,
-    "ws_median_abs": 0.06597,
-    "ws_smooth_R": 0.06417,
-    "ws_smooth_B": 0.05299,
-    "ws_mean": 0.05271,
-    "ws_B": 0.03814,
-    "ws_R": 0.03709,
-    "ws_8nb_mean": 0.03569,
-    "spam_066": 0.03025,
-    "spam_082": 0.02754,
-    "spam_058": 0.02002,
-    "spam_042": 0.019,
-    "spam_041": 0.01133
+    "ws_smooth_G": 0.08703,
+    "ws_smooth_mean": 0.07241,
+    "ws_G": 0.07115,
+    "ws_smooth_R": 0.06149,
+    "ws_median_abs": 0.05591,
+    "ws_R": 0.03928,
+    "ws_mean": 0.03777,
+    "ws_smooth_B": 0.03339,
+    "ws_8nb_mean": 0.03008,
+    "ws_B": 0.02878,
+    "spam_066": 0.02695,
+    "spam_082": 0.02338,
+    "spam_042": 0.01629,
+    "spam_058": 0.01568,
+    "spam_041": 0.00943
   }
 }

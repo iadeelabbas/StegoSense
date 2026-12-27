@@ -3,7 +3,7 @@
 A Tkinter desktop app with two independent features:
 
 1. **Stego Workspace**: encrypt a text message (AES-256-GCM, key from PBKDF2-HMAC-SHA256) and hide it in a PNG with LSB steganography; extract and decrypt it again.
-2. **AI Image Detection**: classify an image as Clean or Stego with a Decision Tree and a Random Forest and show both predictions with probabilities.
+2. **AI Image Detection**: classify an image as Clean or Stego with a Decision Tree and a Random Forest.
 
 Educational tool. It does not monitor networks or block files.
 
@@ -28,11 +28,21 @@ pip install -r requirements.txt          # app only
 pip install -r requirements-train.txt    # also needed to train models and run tests
 python main.py
 ```
-The saved models need the scikit-learn version they were trained with; if you see a version warning, rerun `python -m ai_detection.train_model`.
+The saved models need the scikit-learn version they were trained with; if you see a version warning, rerun `python -m ai_detection.train_model`. Training augments the Random Forest with low-rate LSB examples from the training split only, calibrates its decision threshold on separate image groups, and evaluates on a held-out split.
 Tkinter ships with Windows Python (Linux: `sudo apt install python3-tk`).
 
 ## Web version
-The same hide, extract and detect features run in a browser (`public/` + `api/`), with the same encryption and detection code. Run it locally with `python -m webapp.devserver`; deploy it to Vercel as described in "Deploy" below. Uploads are limited to 2 MB.
+The web app combines a Next.js frontend (`nextjs-app/`) with the Python API (`webapp/`). From the repository root, create and activate a Python environment, then install the dependencies and start both services:
+```
+python -m venv .venv
+source .venv/bin/activate           # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cd nextjs-app
+npm install
+npm run dev:stack
+```
+Open `http://127.0.0.1:3000`. Next.js forwards `/api/*` requests to the Python service on port 8000. Set `STEGOSENSE_API_URL` if the Python API runs at a different URL. Uploads are limited to 2 MB.
+The web Hide form lets you choose AES (default) or DES; Extract identifies the algorithm from the saved payload. Detect runs both the Decision Tree and Random Forest without requiring a password and shows each model's classification. A password is optional for exact StegoSense message authentication in the original PNG. Model predictions are estimates: short payloads and unfamiliar methods may be missed, and held-out dataset accuracy is not a guarantee for an individual image.
 
 ## Layout
 | Path | Purpose |
@@ -45,7 +55,8 @@ The same hide, extract and detect features run in a browser (`public/` + `api/`)
 | `ai_detection/build_dataset.py` | builds `dataset/clean` and `dataset/stego` |
 | `ai_detection/train_model.py` | trains, evaluates, saves models |
 | `ai_detection/detection.py` | loads models and predicts |
-| `webapp/`, `api/`, `public/` | web version: service logic, Vercel handlers, front end |
+| `webapp/` | Python API used by the Next.js frontend |
+| `nextjs-app/` | Next.js frontend |
 | `ai_detection/forest.py`, `export_models.py` | NumPy predictor for the trained trees, so no scikit-learn is needed at run time |
 | `interface/gui.py`, `pages.py`, `state.py`, `theme.py` | Tkinter UI: window and sidebar, pages, shared state and background tasks, styling |
 | `ai_detection/analysis.py` | real data behind the dashboard: heatmap, payload estimate, charts |
@@ -54,16 +65,17 @@ The same hide, extract and detect features run in a browser (`public/` + `api/`)
 | `tests/` | `python -m pytest -q tests` |
 
 ## How the security module works
-* Payload: `magic | version | PBKDF2 iterations | salt(16) | nonce(12) | GCM tag(16) | ciphertext`. Salt and nonce are fresh per message; the password is never stored. Header fields are authenticated.
+* Payloads use AES-256-GCM by default or DES-CBC with encrypt-then-MAC; each stores a version, PBKDF2 iteration count, random salt and the algorithm-specific IV/nonce and authentication data. Existing AES payloads remain readable, and extraction identifies the algorithm from the payload.
 * LSBs of the R, G, B values are used. Embedding positions are a pseudo-random permutation seeded from the password, so the data is spread across the image and cannot be located without the password. A wrong password therefore reports "no hidden data found, or wrong password"; modified data fails GCM verification.
 * Only PNG is accepted (limit 50 MB, 30 MP). The original file is never overwritten. Alpha channels are dropped in the stego output.
 
 ## AI module
 ```
-python -m ai_detection.build_dataset   # downloads ~900 photos, creates stego pairs (needs internet)
+python -m ai_detection.build_dataset --kaggle-dataset owner/dataset-name
 python -m ai_detection.train_model     # trains and writes models/ and outputs/
 ```
-* **Dataset**: real photographs (Lorem Picsum/Unsplash, 384x384) as clean images. Each has one stego twin made with this project's own embedder at 2, 5, 10, 25 or 50 % of capacity. Twins share a group id and stay in the same split (`GroupShuffleSplit`).
+* **Dataset**: configure Kaggle API credentials and accept the dataset's terms on Kaggle before downloading. The Kaggle CLI downloads the selected image dataset; up to 1,000 usable images become clean images, and this project creates a stego twin for each with its own embedder at 2, 5, 10, 25 or 50 % of capacity. Twins share a group id and stay in the same split (`GroupShuffleSplit`). Use `--count` to change the limit and `--dataset` to choose the output directory.
+* **Training**: runs locally with scikit-learn after the Kaggle download. Install `requirements-train.txt` first; it includes the Kaggle CLI. Never put Kaggle credentials in the repository.
 * **Features**: channel statistics, LSB-plane statistics, pairs-of-values chi-square, 2x2 LSB block patterns, weighted-stego (WS) payload estimates, and SPAM-style residual co-occurrences.
 * **Results** (held-out test set, 458 images): see `outputs/evaluation.json`.
 
@@ -81,15 +93,7 @@ On 79 further unseen photos: 94 % of clean images were classified Clean; stego r
 * Results are specific to this dataset and embedding method.
 * LSB hiding is not secure against a determined steganalyst; the encryption is what protects the content.
 
-## Deploy the web version (Vercel)
-```
-npm i -g vercel
-vercel login
-vercel link --project stegosense
-vercel deploy --prod
-```
-The project named `stegosense` gets `https://stegosense.vercel.app` if no other account owns that name. Check `/api/health` afterwards; it should return `{"ok": true, "models": true}`. Or connect the GitHub repository in the Vercel project (Settings, then Git) so every push to `main` deploys automatically.
-Limits: 2 MB and 3 megapixel uploads, PNG only for hide and extract, 30 s per request, no rate limiting. Images, messages and keys are processed in memory and not stored by this app, but they do travel to the server; use the desktop app for real secrets.
+The local web app accepts uploads up to 2 MB and 3 megapixels. Images, messages and keys are processed in memory and not stored by this app, but they do travel to the local server; use the desktop app for real secrets.
 The models in `models/*.npz` and `outputs/evaluation.json` must be present (run `python -m ai_detection.train_model` to create them).
 
 ## Working as a team

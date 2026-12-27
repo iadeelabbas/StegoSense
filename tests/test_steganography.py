@@ -3,7 +3,8 @@ import pytest
 from PIL import Image
 
 from security import steganography as st
-from security.encryption import DecryptionError, PayloadFormatError, StegoSenseError
+from security.encryption import (DecryptionError, PayloadFormatError, StegoSenseError,
+                                 encrypt_message)
 
 
 @pytest.fixture
@@ -93,3 +94,11 @@ def test_find_payload(cover, tmp_path):
     assert st.find_payload(arr, "pw") > 53
     assert st.find_payload(arr, "wrong") is None
     assert st.find_payload(st.load_png(cover), "pw") is None
+
+
+@pytest.mark.parametrize("algorithm", ["AES", "DES"])
+def test_find_single_character_payload(cover, algorithm):
+    arr = st.load_png(cover)
+    payload = encrypt_message("x", "pw", iterations=100_000, algorithm=algorithm)
+    stego = st.embed_bytes(arr, payload, "pw")
+    assert st.find_payload(stego, "pw") == len(payload)

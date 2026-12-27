@@ -1,12 +1,17 @@
+import json
 import os
 
 import numpy as np
+import pandas as pd
 import pytest
 from PIL import Image
 
-from ai_detection.detection import MODELS_DIR, ModelNotFoundError, predict_image
+from ai_detection import detection
+from ai_detection import train_model
+from ai_detection.detection import MODELS_DIR, ModelNotFoundError, predict_features, predict_image
 from ai_detection.feature_extraction import FEATURE_NAMES, extract_features
 from ai_detection.preprocessing import ImageError, load_image_rgb
+from ai_detection.train_model import build_feature_table
 from security.steganography import embed_bytes
 
 models_present = os.path.exists(os.path.join(MODELS_DIR, "random_forest.npz"))
@@ -59,6 +64,64 @@ def test_missing_models(tmp_path):
     Image.fromarray(_smooth()).save(p)
     with pytest.raises(ModelNotFoundError):
         predict_image(str(p), models_dir=str(tmp_path / "nomodels"))
+
+
+def test_prediction_uses_saved_model_thresholds(tmp_path, monkeypatch):
+    class FixedModel:
+        classes_ = np.array([0, 1])
+
+        def predict_proba(self, _features):
+            return np.array([[0.4, 0.6]])
+
+    models = {"Decision Tree": FixedModel(), "Random Forest": FixedModel()}
+    monkeypatch.setattr(detection, "load_models", lambda _models_dir: models)
+    (tmp_path / "thresholds.json").write_text(
+        json.dumps({"Random Forest": 0.65}), encoding="utf-8"
+    )
+
+    predictions = predict_features(np.array([0.0]), models_dir=str(tmp_path))
+
+    assert predictions["Decision Tree"]["label"] == "Stego"
+    assert predictions["Random Forest"]["label"] == "Clean"
+    assert predictions["Random Forest"]["stego_probability"] == pytest.approx(0.6)
+
+
+def test_feature_cache_reuses_absolute_paths_and_computes_only_new_images(tmp_path, monkeypatch):
+    first = tmp_path / "first.png"
+    second = tmp_path / "second.png"
+    first_relative = os.path.relpath(first, os.getcwd())
+    second_relative = os.path.relpath(second, os.getcwd())
+    cache = tmp_path / "features.npz"
+    np.savez_compressed(
+        cache,
+        X=np.full((1, len(FEATURE_NAMES)), 0.25),
+        paths=np.asarray([str(first.resolve())]),
+    )
+    computed_paths = []
+
+    def fake_features(path):
+        computed_paths.append(path)
+        return np.full(len(FEATURE_NAMES), 0.75)
+
+    class InlineExecutor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def map(self, function, paths, chunksize):
+            return map(function, paths)
+
+    monkeypatch.setattr(train_model, "_features_for", fake_features)
+    monkeypatch.setattr(train_model, "ProcessPoolExecutor", InlineExecutor)
+    frame = pd.DataFrame({"path": [first_relative, second_relative], "label": [0, 0]})
+
+    result = build_feature_table(frame, str(cache))
+
+    assert len(computed_paths) == 1 and computed_paths[0] == second_relative
+    assert result["features"].iloc[0][0] == pytest.approx(0.25)
+    assert result["features"].iloc[1][0] == pytest.approx(0.75)
 
 
 @pytest.mark.skipif(not models_present, reason="models not trained yet")

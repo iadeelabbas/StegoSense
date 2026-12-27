@@ -1,6 +1,7 @@
 """Load the trained models and classify an image as Clean or Stego."""
 from __future__ import annotations
 
+import json
 import os
 
 from .feature_extraction import extract_features
@@ -46,14 +47,22 @@ def predict_image(path: str, models_dir: str = MODELS_DIR) -> dict[str, dict]:
 
 def predict_features(features, models_dir: str = MODELS_DIR) -> dict[str, dict]:
     models = load_models(models_dir)
+    thresholds_path = os.path.join(models_dir, "thresholds.json")
+    thresholds = {}
+    if os.path.isfile(thresholds_path):
+        with open(thresholds_path) as fh:
+            thresholds = json.load(fh)
     feats = features.reshape(1, -1)
     results = {}
     for name, model in models.items():
         proba = model.predict_proba(feats)[0]
         classes = list(model.classes_)
         p_stego = float(proba[classes.index(1)])
+        threshold = thresholds.get(name, 0.5)
+        if not isinstance(threshold, (int, float)) or not 0 <= threshold <= 1:
+            raise ValueError(f"Invalid classification threshold for {name}.")
         results[name] = {
-            "label": "Stego" if p_stego >= 0.5 else "Clean",
+            "label": "Stego" if p_stego >= threshold else "Clean",
             "stego_probability": p_stego,
             "clean_probability": 1.0 - p_stego,
         }

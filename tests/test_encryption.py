@@ -44,3 +44,22 @@ def test_empty_inputs():
 
 def test_password_not_in_payload():
     assert b"my-password" not in encrypt_message("x", "my-password", FAST)
+
+
+@pytest.mark.parametrize("algorithm,version", [("AES", 1), ("DES", 2)])
+def test_selected_algorithm_roundtrip(algorithm, version):
+    payload = encrypt_message("algorithm ✓", "pw", FAST, algorithm=algorithm)
+    assert payload[4] == version
+    assert decrypt_payload(payload, "pw") == "algorithm ✓"
+
+
+def test_des_tampering_is_detected():
+    payload = bytearray(encrypt_message("legacy format", "pw", FAST, algorithm="DES"))
+    payload[-1] ^= 0x01
+    with pytest.raises(DecryptionError):
+        decrypt_payload(bytes(payload), "pw")
+
+
+def test_unsupported_algorithm():
+    with pytest.raises(StegoSenseError, match="Choose AES or DES"):
+        encrypt_message("message", "pw", FAST, algorithm="3DES")

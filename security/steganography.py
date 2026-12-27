@@ -16,8 +16,8 @@ import struct
 import numpy as np
 from PIL import Image, UnidentifiedImageError
 
-from .encryption import (MAGIC, VERSION, PayloadFormatError, StegoSenseError, decrypt_payload,
-                         encrypt_message)
+from .encryption import (DES_VERSION, MAGIC, VERSION, PayloadFormatError, StegoSenseError,
+                         decrypt_payload, encrypt_message)
 
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_PIXELS = 30_000_000
@@ -120,7 +120,8 @@ def find_payload(arr: np.ndarray, password: str) -> int | None:
     if length <= 5 or length > capacity_bytes(arr):
         return None
     head = np.packbits(flat[perm[LENGTH_BITS: LENGTH_BITS + 40]] & 1).tobytes()
-    return length if head == MAGIC + bytes([VERSION]) else None
+    supported_headers = {MAGIC + bytes([VERSION]), MAGIC + bytes([DES_VERSION])}
+    return length if head in supported_headers else None
 
 
 def hide_message(cover_path: str, message: str, password: str, out_path: str) -> int:

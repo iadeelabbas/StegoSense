@@ -103,17 +103,41 @@ def load_evaluation(outputs_dir: str = os.path.join(ROOT, "outputs")) -> dict | 
 
 
 def verdict(a: dict) -> tuple[str, str, str]:
-    """(title, sentence, level) where level is bad, good or warn."""
+    """Return a verified payload result or clearly qualified model estimate."""
     labels = {r["label"] for r in a["predictions"].values()}
     if a.get("key_payload"):
         size = a["key_payload"]
         return ("Hidden payload confirmed",
                 f"Your key matches a {size:,}-byte StegoSense payload in this image.", "bad")
+    if a.get("key_checked"):
+        return (
+            "No matching StegoSense payload",
+            "The supplied password did not verify a StegoSense payload. A different password "
+            "or another hiding method may still reveal hidden data.",
+            "warn",
+        )
     if labels == {"Stego"}:
-        return "Hidden data detected", "Both AI models classify this image as stego.", "bad"
+        return (
+            "AI estimate: stego-like",
+            "Both models found patterns similar to their stego training examples. This does "
+            "not confirm that a message is present; enter the correct password to verify a "
+            "StegoSense payload.",
+            "warn",
+        )
     if labels == {"Clean"}:
-        return "No hidden data found", "Both AI models classify this image as clean.", "good"
-    return "Inconclusive", "The two models disagree. Treat this image as suspicious.", "warn"
+        return (
+            "AI estimate: likely clean",
+            "The models did not detect familiar stego patterns. This cannot rule out hidden "
+            "text, especially if it was embedded with a different method. Enter the correct "
+            "password to verify a StegoSense payload.",
+            "warn",
+        )
+    return (
+        "AI estimate: inconclusive",
+        "The models disagree. Their predictions are estimates, not proof that hidden data is "
+        "present or absent.",
+        "warn",
+    )
 
 
 def heat_overlay(a: dict) -> Image.Image:

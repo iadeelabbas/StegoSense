@@ -1,11 +1,11 @@
-"""HTTP glue shared by the Vercel handlers and the local dev server."""
+"""HTTP helpers for the local Python API server."""
 from __future__ import annotations
 
 import json
 
 from .service import call
 
-MAX_BODY = 4_400_000                       # below Vercel's 4.5 MB request limit
+MAX_BODY = 4_400_000
 
 
 def process(func, body: bytes | None, method: str = "POST") -> tuple[int, dict]:

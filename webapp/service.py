@@ -4,21 +4,18 @@ from __future__ import annotations
 import base64
 import binascii
 import io
-import os
 
-import numpy as np
 from PIL import Image
 
-from ai_detection.analysis import analyze_array, heat_overlay, load_evaluation, psnr, verdict
+from ai_detection.analysis import analyze_array, load_evaluation, psnr
 from ai_detection.detection import ModelNotFoundError, load_models
 from ai_detection.preprocessing import ImageError, load_image_rgb_bytes
-from security.encryption import (HEADER_LEN, MAX_MESSAGE_BYTES, StegoSenseError, decrypt_payload,
-                                 encrypt_message)
+from security.encryption import (MAX_MESSAGE_BYTES, StegoSenseError, decrypt_payload, encrypt_message)
 from security.steganography import (capacity_bytes, embed_bytes, extract_bytes, find_payload,
                                     load_png_bytes)
 
-MAX_UPLOAD_BYTES = 2 * 1024 * 1024        # keeps requests under Vercel's 4.5 MB body limit
-MAX_RESULT_BYTES = 3 * 1024 * 1024        # and responses too
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+MAX_RESULT_BYTES = 3 * 1024 * 1024
 MAX_PIXELS = 3_000_000
 MAX_KEY_CHARS = 256
 
@@ -60,9 +57,10 @@ def _b64(data: bytes) -> str:
 def hide(req: dict) -> dict:
     message = _text(req, "message", MAX_MESSAGE_BYTES)
     key = _text(req, "key", MAX_KEY_CHARS)
+    algorithm = _text(req, "algorithm", 8, required=False) or "AES"
     raw = _image_bytes(req)
     cover = load_png_bytes(raw, MAX_UPLOAD_BYTES, MAX_PIXELS)
-    payload = encrypt_message(message, key)
+    payload = encrypt_message(message, key, algorithm=algorithm)
     stego = embed_bytes(cover, payload, key)
     out = io.BytesIO()
     Image.fromarray(stego, "RGB").save(out, format="PNG", optimize=False)
@@ -86,27 +84,87 @@ def detect(req: dict) -> dict:
     h, w = arr.shape[:2]
     meta = {"name": "upload", "width": w, "height": h, "format": fmt, "mode": "RGB",
             "size_bytes": len(raw), "lsb_capacity_bytes": capacity_bytes(arr) if fmt == "PNG" else 0}
-    a = analyze_array(arr, meta)
-    a["key_checked"], a["key_payload"] = False, None
-    if key and fmt == "PNG":
-        a["key_checked"] = True
-        a["key_payload"] = find_payload(arr, key)
-    title, sentence, level = verdict(a)
-    p = a["stego_probability"]
-    flagged = p >= 0.5 or bool(a["key_payload"])
-    heat = None
-    if flagged:
-        buf = io.BytesIO()
-        heat_overlay(a).save(buf, format="PNG", optimize=True)
-        heat = _b64(buf.getvalue())
+    analysis = analyze_array(arr, meta)
+    predictions = analysis["predictions"]
+    labels = {prediction["label"] for prediction in predictions.values()}
+    if labels == {"Stego"}:
+        model_title = "Stego-like patterns detected"
+        model_sentence = (
+            "Both models found image patterns similar to the stego examples they were trained "
+            "on. This classification does not confirm that a readable message is present."
+        )
+        model_level = "bad"
+    elif labels == {"Clean"}:
+        model_title = "No stego-like patterns detected"
+        model_sentence = (
+            "Neither model found a strong match to the stego patterns they were trained on. "
+            "Short or subtle messages may still be missed."
+        )
+        model_level = "good"
+    else:
+        model_title = "Inconclusive — models disagree"
+        model_sentence = (
+            "One model found stego-like patterns and the other did not. The image needs "
+            "additional verification."
+        )
+        model_level = "warn"
+    payload_size = None
+    message = None
+    if not key:
+        status = "model_result"
+        title = model_title
+        sentence = model_sentence
+        level = model_level
+    elif fmt != "PNG":
+        status = "unsupported_format"
+        title = "Original PNG required"
+        sentence = "StegoSense verification requires the original PNG. Re-encoding as JPEG or another format may destroy hidden data."
+        level = "warn"
+    else:
+        payload_size = find_payload(arr, key)
+        if payload_size is None:
+            status = "no_match"
+            title = "No matching StegoSense payload"
+            sentence = (
+                "This password did not verify a StegoSense payload in the PNG. That does not "
+                "prove the image is clean; another password or hiding method may still contain data."
+            )
+            level = "warn"
+        else:
+            try:
+                message = decrypt_payload(extract_bytes(arr, key), key)
+            except StegoSenseError:
+                status = "authentication_failed"
+                title = "Payload could not be verified"
+                sentence = (
+                    "A StegoSense header matched, but the encrypted message failed authentication. "
+                    "The image may have been modified or the payload may be damaged."
+                )
+                level = "warn"
+                payload_size = None
+            else:
+                status = "verified"
+                title = "Hidden message verified"
+                sentence = (
+                    f"The password and encrypted message are valid. Recovered {len(message)} "
+                    f"{'character' if len(message) == 1 else 'characters'}."
+                )
+                missed_models = [
+                    name for name, prediction in predictions.items()
+                    if prediction["label"] == "Clean"
+                ]
+                if missed_models:
+                    sentence += (
+                        f" {', '.join(missed_models)} classified it as not stego, but the "
+                        "authenticated message confirms hidden content."
+                    )
+                level = "bad"
     return {
-        "title": title, "sentence": sentence, "level": level,
-        "stego_probability": p, "confidence": a["confidence"],
-        "predictions": a["predictions"],
-        "estimated_payload_bytes": a["key_payload"] or (a["estimated_payload_bytes"] if flagged else 0),
-        "anomaly_density": a["anomaly_density"],
-        "key_checked": a["key_checked"], "key_payload": a["key_payload"],
-        "heat": heat, "width": w, "height": h, "format": fmt,
+        "status": status, "title": title, "sentence": sentence, "level": level,
+        "key_checked": bool(key and fmt == "PNG"), "key_payload": payload_size,
+        "message": message, "width": w, "height": h, "format": fmt,
+        "predictions": {name: {"label": prediction["label"]}
+                        for name, prediction in predictions.items()},
     }
 
 
